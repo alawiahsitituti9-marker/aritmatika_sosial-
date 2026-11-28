@@ -92,34 +92,114 @@ Orientasi (MLE) → Tahap 1…6 [Input → Elaborasi → Output] → Refleksi & 
 
 ## 🤖 Kecerdasan AI (Google Gemini)
 
-Aplikasi terhubung ke model AI **Google Gemini**. AI berperan sebagai **mediator RMT**, bukan
-pemberi jawaban:
+Aplikasi memakai **Google Gemini** sebagai tutor matematika yang menerapkan model **RMT**.
+Tutor ini **bukan sekadar chatbot**: ia membimbing, tidak langsung memberi jawaban.
 
-- **🤖 Mediator AI** (sebelum atau saat mediasi): memberi pertanyaan terpimpin yang sesuai fase kognitif tahap itu, tanpa menyebut jawaban.
-- **🤖 Diagnosis AI** (setelah menjawab): mendiagnosis fase kesulitan siswa (Input, Elaborasi, atau Output) dan miskonsepsinya, lalu menutup dengan transendensi.
-- **🤖 Tanggapan AI atas Refleksi**: menanggapi refleksi metakognisi siswa di akhir misi.
+| Fitur AI | Kegunaan |
+|---|---|
+| **💬 Asisten Belajar (Tanya Tutor)** | Percakapan bolak-balik dengan tutor. Tersedia dari menu (pertanyaan umum) dan dari layar soal (tutor memahami misi & tahap yang sedang dikerjakan). |
+| **🤖 Mediator AI** | Pertanyaan terpimpin sesuai fase kognitif tahap itu, tanpa menyebut jawaban. |
+| **🤖 Diagnosis AI** | Setelah menjawab: diagnosis fase kesulitan (Input, Elaborasi, atau Output) dan miskonsepsinya. |
+| **🤖 Tanggapan Refleksi** | Menanggapi refleksi metakognisi siswa di akhir misi. |
 
-### Cara mendapatkan API key Gemini (gratis)
-1. Buka **https://aistudio.google.com/apikey** dan masuk dengan **akun Google** (Gmail).
-2. Setujui persyaratan penggunaan jika diminta, lalu klik **Create API key**.
-3. Salin key yang muncul (biasanya diawali `AIza...`).
+### Kemampuan Asisten Belajar (Tanya Tutor)
+1. Memahami pertanyaan siswa (bertanya balik jika belum jelas).
+2. Mengidentifikasi kesulitan belajar dan fasenya (Input, Elaborasi, atau Output).
+3. Memberi petunjuk **bertahap**, dari yang paling ringan.
+4. Membantu memahami konsep persentase untung dan rugi.
+5. Membimbing **pemilihan rumus** lewat pertanyaan.
+6. **Memeriksa langkah perhitungan** siswa dan menunjukkan langkah pertama yang keliru.
+7. Memberi **umpan balik** yang spesifik atas kesalahan.
+8. Mengajak siswa **menjelaskan alasan** jawabannya.
+9. Memberi **pertanyaan refleksi**.
+10. Memberi **pembahasan lengkap** setelah siswa menjawab tahap itu (sebelumnya jawaban akhir tidak diberikan).
 
-### Cara mengaktifkan di aplikasi
-1. Buka aplikasi, lalu klik **⚙️ Pengaturan AI**.
-2. Tempel API key Gemini.
-3. Klik **Tes Koneksi**. Jika muncul ✔, klik **Simpan**.
+Tersedia juga tombol pertanyaan cepat: *"Aku bingung mulai dari mana"*, *"Rumus apa yang harus kupakai?"*,
+*"Tolong periksa langkah hitunganku"*, *"Jelaskan konsepnya dengan contoh"*.
 
-Model bawaan: `gemini-flash-latest`. Model bisa diganti di kolom **Model** pada Pengaturan AI.
-Aplikasi memakai endpoint Gemini yang kompatibel dengan format OpenAI
-(`generativelanguage.googleapis.com/v1beta/openai/chat/completions`).
+### Arsitektur: API key aman di server
 
-> 🔒 **Keamanan API key:** key **tidak** ditulis di kode dan **tidak** ikut terunggah ke GitHub.
-> Di versi desktop, key disimpan di file `config_ai.json` (sudah masuk `.gitignore`) atau dibaca
-> dari variabel lingkungan `GEMINI_API_KEY`. Di versi web, key disimpan di browser perangkat
-> masing-masing. Jangan membagikan API key kepada orang lain.
+```
+Siswa (web / aplikasi terinstal)          Supabase Edge Function            Google Gemini
+┌────────────────────────────┐  percakapan ┌─────────────────────────┐  API key  ┌──────────────┐
+│ index.html + Python        │ ──────────▶ │ tutor-gemini            │ ────────▶ │ gemini-flash │
+│ (TIDAK ada API key)        │ ◀────────── │ GEMINI_API_KEY = Secret │ ◀──────── │              │
+└────────────────────────────┘    jawaban  └─────────────────────────┘           └──────────────┘
+```
 
-Tanpa API key, aplikasi tetap bisa dimainkan sepenuhnya. Mediasi bertingkat 🧭 tetap tersedia
-karena sudah tertulis di aplikasi.
+- API key Gemini disimpan sebagai **Supabase Secret**, tidak ada di frontend maupun di GitHub.
+- Siswa dan dosen **tidak perlu memasukkan API key apa pun**.
+- Fungsi server menangani: coba ulang saat Gemini sibuk (503), pindah ke model cadangan saat kuota habis (429),
+  respons kosong, dan galat koneksi.
+- Perlindungan dari penyalahgunaan: hanya alamat web yang diizinkan (*origin*) yang bisa memakai fungsi,
+  batas 12 pertanyaan per menit per pengguna, batas panjang pesan dan jawaban, serta instruksi server yang
+  membatasi AI hanya untuk pembelajaran matematika.
+
+---
+
+## 🔐 Konfigurasi Tutor AI (Supabase + Gemini)
+
+> Panduan ini **tidak** memuat nilai rahasia apa pun. Jangan pernah menulis API key di file proyek.
+
+### Langkah 1: Buat API key Gemini (gratis)
+1. Buka https://aistudio.google.com/apikey dan masuk dengan akun Google.
+2. Klik **Create API key**, lalu salin key-nya (diawali `AIza…`). Simpan sementara, **jangan** dibagikan.
+
+### Langkah 2: Buat project Supabase (gratis)
+1. Buka https://supabase.com, klik **Start your project**, lalu masuk (bisa memakai akun GitHub).
+2. Klik **New project**, beri nama (misalnya `untungcerdas`), isi password database, pilih region terdekat
+   (misalnya *Southeast Asia (Singapore)*), lalu klik **Create new project**.
+
+### Langkah 3: Simpan API key sebagai Secret
+Di dasbor project: **Edge Functions → Secrets** (atau *Project Settings → Edge Functions*), lalu tambahkan:
+
+| Name | Value |
+|---|---|
+| `GEMINI_API_KEY` | *(tempel API key Gemini dari Langkah 1)* |
+
+Secret opsional: `GEMINI_MODEL` (bawaan `gemini-flash-latest`), `GEMINI_CADANGAN`
+(bawaan `gemini-flash-lite-latest`), `ALLOWED_ORIGINS` (daftar alamat web yang diizinkan, dipisah koma).
+
+### Langkah 4: Deploy Edge Function `tutor-gemini`
+**Cara A, lewat dasbor (tanpa instal apa pun):**
+1. **Edge Functions → Deploy a new function → Via Editor**.
+2. Beri nama fungsi persis: `tutor-gemini`.
+3. Hapus contoh kode, lalu tempel seluruh isi file
+   [`supabase/functions/tutor-gemini/index.ts`](supabase/functions/tutor-gemini/index.ts).
+4. Klik **Deploy function**.
+5. Buka pengaturan fungsi, lalu **matikan "Enforce JWT verification"** (Verify JWT = off), karena fungsi
+   dipanggil dari halaman web statis. Perlindungan sudah ada di dalam fungsi.
+
+**Cara B, lewat Supabase CLI:**
+```bash
+supabase login
+supabase link --project-ref <ID-PROJECT-ANDA>
+supabase secrets set GEMINI_API_KEY=<API-KEY-ANDA>
+supabase functions deploy tutor-gemini      # verify_jwt=false sudah diatur di supabase/config.toml
+```
+
+### Langkah 5: Hubungkan aplikasi ke fungsi
+URL fungsi berbentuk `https://<ID-PROJECT>.supabase.co/functions/v1/tutor-gemini`. URL ini **bukan rahasia**.
+- **Versi web:** isi `urlTutor` di file [`konfigurasi.js`](konfigurasi.js), lalu unggah ke GitHub.
+- **Versi desktop:** buka **⚙️ Pengaturan AI**, lalu isi **URL server tutor**. Bisa juga lewat variabel
+  lingkungan `UNTUNGCERDAS_URL_TUTOR`.
+
+### Langkah 6: Uji
+Di aplikasi web, klik **🔌 Status Tutor AI**. Jika muncul **✔ Tutor AI siap!**, konfigurasi berhasil.
+
+> **Alternatif versi desktop tanpa Supabase:** isi API key Gemini lokal di ⚙️ Pengaturan AI atau lewat
+> variabel lingkungan `GEMINI_API_KEY`. Key disimpan di `config_ai.json`, yang sudah masuk `.gitignore`
+> sehingga tidak ikut terunggah ke GitHub.
+
+### Penanganan kesalahan
+| Situasi | Pesan untuk siswa |
+|---|---|
+| Gemini sibuk (500/502/503/504) | Dicoba ulang otomatis 2×, lalu pindah ke model cadangan. Jika tetap sibuk: "Server Gemini sedang sibuk…" |
+| Kuota gratis habis (429) | Pindah ke model cadangan. Jika tetap habis: "Batas kuota gratis Gemini tercapai…" |
+| Terlalu banyak pertanyaan | "Terlalu banyak pertanyaan dalam satu menit…" |
+| Respons kosong | "AI tidak memberi jawaban. Coba kirim sekali lagi." |
+| API key di server salah/kosong | Pesan untuk guru/pengelola agar memeriksa Secret `GEMINI_API_KEY` |
+| Offline / tanpa internet | "Kamu sedang offline. Fitur AI butuh internet…" (fitur lain tetap berjalan) |
 
 ---
 
@@ -166,7 +246,7 @@ karena sudah tertulis di aplikasi.
    - Jika salah, ikuti mediasi lalu klik **🔁 Coba Lagi**, atau pilih **Lihat Pembahasan**.
 6. Di akhir misi, isi **Refleksi** dan baca **Transendensi** (prinsip umum).
 7. Lihat **hasil akhir**: nilai, predikat, bintang tiap indikator, **profil fungsi kognitif**, dan skor setelah mediasi.
-8. Gunakan menu **📖 Pelajari Materi** (termasuk "Cara Belajar: Model RMT"), **🏆 Papan Skor**, dan **⚙️ Pengaturan AI**.
+8. Gunakan **💬 Tanya Tutor** kapan saja untuk bertanya kepada tutor AI, serta menu **📖 Pelajari Materi** (termasuk "Cara Belajar: Model RMT") dan **🏆 Papan Skor**.
 
 ### C. Langkah Pembuatan Aplikasi
 
@@ -192,13 +272,19 @@ karena sudah tertulis di aplikasi.
 aritmatika_sosial-/
 ├── index.html         # Versi web: tampilan game di browser
 ├── web_api.py         # Versi web: penghubung tampilan web dengan logika Python
+├── konfigurasi.js     # Versi web: URL server tutor (publik, bukan rahasia)
 ├── manifest.webmanifest # Identitas aplikasi terinstal (nama, ikon, warna)
 ├── sw.js              # Service worker: instalasi & mode offline
 ├── ikon/              # Ikon aplikasi (192, 512, maskable, Apple)
 ├── main.py            # Versi desktop: tampilan game (GUI Tkinter)
 ├── soal.py            # Bank soal: 4 misi, tahapan, kunci jawaban, pembahasan
 ├── rmt.py             # Model RMT: orientasi MLE, fase kognitif, mediasi, profil diagnostik
-├── ai_tutor.py        # Tutor AI Google Gemini (mediator RMT)
+├── ai_tutor.py        # Tutor AI Google Gemini (mediator RMT + Asisten Belajar)
+├── supabase/
+│   ├── config.toml                    # Pengaturan fungsi (verify_jwt = false)
+│   └── functions/tutor-gemini/
+│       ├── index.ts                   # Backend: Edge Function penyimpan API key Gemini
+│       └── index.test.mts             # Uji logika fungsi (Node.js)
 ├── permainan.py       # Logika permainan: urutan misi/tahap, skor, nilai, predikat
 ├── materi.py          # Ringkasan materi untung dan rugi
 ├── skor.py            # Penyimpanan papan skor (file JSON)
@@ -219,7 +305,9 @@ aritmatika_sosial-/
 | `materi.py` | Teks materi: harga beli & jual, untung dan rugi, persentase, menentukan harga jual, dan kesalahan umum. |
 | `skor.py` | Menyimpan dan membaca 10 skor tertinggi di file `skor_tertinggi.json`. |
 | `rmt.py` | Data model RMT: tujuan, makna, analisis tugas, transendensi tiap misi, serta fase kognitif, operasi mental, alat psikologis, dan pertanyaan mediasi tiap tahap. Juga menghitung profil fungsi kognitif. |
-| `ai_tutor.py` | Menghubungkan aplikasi ke API Google Gemini dan menyusun prompt mediator RMT (mediasi, diagnosis, tanggapan refleksi). |
+| `supabase/functions/tutor-gemini/index.ts` | **Backend** (Supabase Edge Function): menyimpan `GEMINI_API_KEY` sebagai Secret, memanggil Gemini, coba ulang/model cadangan, membatasi pemakaian. |
+| `konfigurasi.js` | URL server tutor untuk versi web (bukan rahasia). |
+| `ai_tutor.py` | Menghubungkan aplikasi ke Google Gemini (lewat server tutor atau key lokal desktop) dan menyusun prompt mediator RMT (mediasi, diagnosis, tanggapan refleksi). |
 | `index.html` | Halaman web game. Memuat Python di browser (Pyodide) lalu menjalankan `soal.py`, `permainan.py`, dan `materi.py` yang sama. |
 | `web_api.py` | Penghubung antara halaman web dan logika game Python. |
 | `manifest.webmanifest` | Data aplikasi terinstal (PWA): nama, ikon, warna tema, dan mode layar penuh. |
@@ -282,6 +370,12 @@ aritmatika_sosial-/
 
 ```bash
 python -m unittest discover -s tests -v
+```
+
+Uji logika Edge Function (butuh Node.js 22.6+):
+
+```bash
+node --experimental-strip-types supabase/functions/tutor-gemini/index.test.mts
 ```
 
 ---

@@ -10,9 +10,13 @@ Aplikasi memakai endpoint Gemini yang kompatibel dengan format OpenAI:
   https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
 API key Gemini GRATIS dibuat di Google AI Studio: https://aistudio.google.com/apikey
 
-API key TIDAK disimpan di kode. Key dibaca dari file config_ai.json
-(sudah masuk .gitignore sehingga tidak ikut terunggah ke GitHub) atau dari
-variabel lingkungan GEMINI_API_KEY.
+Dua cara terhubung ke Gemini (API key TIDAK pernah disimpan di kode/GitHub):
+  1. SERVER TUTOR (disarankan): Supabase Edge Function "tutor-gemini" yang menyimpan
+     GEMINI_API_KEY sebagai Supabase Secret. Aplikasi hanya mengirim percakapan ke URL
+     fungsi itu. URL dibaca dari config_ai.json (kunci "url_backend") atau variabel
+     lingkungan UNTUNGCERDAS_URL_TUTOR.
+  2. KEY LOKAL (versi desktop): GEMINI_API_KEY dari variabel lingkungan atau
+     config_ai.json (sudah masuk .gitignore sehingga tidak ikut terunggah ke GitHub).
 """
 
 import json
@@ -73,8 +77,11 @@ class AIError(Exception):
 
 # ------------------------------------------------------------- konfigurasi --
 
+ENV_URL_BACKEND = "UNTUNGCERDAS_URL_TUTOR"
+
+
 def muat_config(path: Path = FILE_CONFIG) -> dict:
-    cfg = {"penyedia": PENYEDIA_BAWAAN, "api_key": "", "model": ""}
+    cfg = {"penyedia": PENYEDIA_BAWAAN, "api_key": "", "model": "", "url_backend": ""}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
@@ -85,11 +92,14 @@ def muat_config(path: Path = FILE_CONFIG) -> dict:
         cfg["penyedia"] = PENYEDIA_BAWAAN
     if not cfg["api_key"]:
         cfg["api_key"] = os.environ.get(PENYEDIA[cfg["penyedia"]]["env"], "")
+    if not cfg["url_backend"]:
+        cfg["url_backend"] = os.environ.get(ENV_URL_BACKEND, "")
+    cfg["url_backend"] = cfg["url_backend"].strip()
     return cfg
 
 
 def simpan_config(cfg: dict, path: Path = FILE_CONFIG) -> None:
-    data = {k: cfg.get(k, "") for k in ("penyedia", "api_key", "model")}
+    data = {k: cfg.get(k, "") for k in ("penyedia", "api_key", "model", "url_backend")}
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
@@ -116,8 +126,13 @@ def cek_format_key(key: str):
     return None
 
 
+def pakai_backend(cfg: dict) -> bool:
+    return bool((cfg.get("url_backend") or "").strip())
+
+
 def siap(cfg: dict) -> bool:
-    return bool(bersihkan_key(cfg.get("api_key", "")))
+    """AI siap dipakai jika server tutor diatur ATAU ada API key lokal."""
+    return pakai_backend(cfg) or bool(bersihkan_key(cfg.get("api_key", "")))
 
 
 # ------------------------------------------------------------------ prompt --
@@ -288,6 +303,39 @@ def _kirim(url, headers, body, timeout):
         raise _GagalHTTP(e.code, isi) from None
 
 
+def panggil_backend(url: str, pesan: list, maks_token: int = 400, timeout: int = 90) -> str:
+    """Kirim percakapan ke server tutor (Supabase Edge Function). API key ada di server."""
+    body = {"messages": pesan, "max_tokens": maks_token}
+    # Origin diisi agar lolos daftar asal yang diizinkan fungsi (aplikasi desktop = lokal).
+    headers = {"Content-Type": "application/json", "Origin": "http://localhost"}
+    req = urllib.request.Request(url.strip(), data=json.dumps(body).encode("utf-8"),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            data = json.loads(e.read().decode("utf-8", "replace"))
+            pesan_galat = data.get("error") if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            pesan_galat = None
+        if e.code == 404 and not pesan_galat:
+            pesan_galat = "Server tutor tidak ditemukan. Periksa URL server tutor di Pengaturan AI."
+        raise AIError(pesan_galat or pesan_galat_http(e.code)) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise AIError("Tidak dapat terhubung ke server tutor. Periksa koneksi internet.") from None
+    except ValueError:
+        raise AIError("Respons server tutor tidak dapat dibaca.") from None
+    if not isinstance(data, dict):
+        raise AIError("Respons server tutor tidak dikenali.")
+    if data.get("error"):
+        raise AIError(str(data["error"]))
+    teks = str(data.get("teks") or "").strip()
+    if not teks:
+        raise AIError("AI tidak memberi jawaban. Coba kirim sekali lagi.")
+    return teks
+
+
 def daftar_model(cfg: dict) -> list:
     """Model yang dicoba berurutan: model pilihan/bawaan, lalu model cadangan."""
     p = PENYEDIA.get(cfg.get("penyedia"), PENYEDIA[PENYEDIA_BAWAAN])
@@ -302,7 +350,9 @@ def panggil(cfg: dict, pesan: list, timeout: int = 60, maks_token: int = 400) ->
     sibuk atau kuota habis (429), beralih ke model cadangan.
     """
     if not siap(cfg):
-        raise AIError("API key belum diisi. Buka menu ⚙️ Pengaturan AI terlebih dahulu.")
+        raise AIError("Tutor AI belum diatur. Buka menu ⚙️ Pengaturan AI terlebih dahulu.")
+    if pakai_backend(cfg):
+        return panggil_backend(cfg["url_backend"], pesan, maks_token, timeout)
     url, headers, body = buat_permintaan(cfg, pesan, maks_token)
     galat = galat_utama = None
     for model in daftar_model(cfg):
@@ -345,3 +395,61 @@ def pesan_refleksi(misi, fase_sulit: str, strategi: str) -> list:
             "konkret untuk melatih fase yang menantang itu, dan satu pertanyaan reflektif "
             "untuk dipikirkan. Maksimal 90 kata.")},
     ]
+
+
+# --------------------------------------------- Asisten Belajar (Tanya Tutor) --
+
+ASISTEN = """PERAN KHUSUS: ASISTEN BELAJAR (TANYA TUTOR)
+Kamu sedang bercakap-cakap dengan seorang siswa. Bertindaklah sebagai TUTOR matematika, bukan sekadar chatbot:
+1. Pahami dulu pertanyaan siswa. Jika belum jelas, ajukan SATU pertanyaan klarifikasi.
+2. Identifikasi kesulitan belajarnya; bila relevan sebutkan fasenya (Input, Elaborasi, atau Output).
+3. Beri petunjuk BERTAHAP: mulai dari petunjuk paling ringan, tambah bantuan hanya jika siswa masih kesulitan.
+4. Bantu siswa memahami KONSEP persentase untung dan rugi (persentase selalu dibandingkan dengan harga beli).
+5. Bimbing PEMILIHAN RUMUS lewat pertanyaan (misalnya "Yang dicari besar untungnya atau persentasenya?").
+6. Jika siswa menuliskan langkah perhitungan, PERIKSA setiap langkah: sebutkan langkah yang sudah benar dan
+   langkah PERTAMA yang keliru. Hitung ulang sendiri dengan teliti sebelum menilai.
+7. Beri UMPAN BALIK atas kesalahan secara spesifik dan positif: apa yang keliru, mengapa, dan cara memperbaikinya.
+8. Ajak siswa MENJELASKAN ALASAN jawabannya (misalnya "Mengapa kamu membagi dengan harga beli?").
+9. Bila sesuai, tutup dengan SATU pertanyaan refleksi singkat.
+10. JANGAN memberi jawaban akhir tahap yang sedang dikerjakan selama statusnya BELUM DIJAWAB. PEMBAHASAN LENGKAP
+    (langkah demi langkah + kesimpulan + transendensi) diberikan setelah siswa menjawab tahap itu, atau jika siswa
+    sudah berusaha minimal dua kali dalam percakapan lalu meminta pembahasan.
+Gaya balasan: maksimal 120 kata, kalimat pendek, satu ide per paragraf, tanpa LaTeX/markdown tebal/tabel."""
+
+MAKS_RIWAYAT = 16          # pesan terakhir yang dikirim ke AI
+MAKS_PANJANG_PESAN = 1500  # karakter per pesan siswa
+
+
+def pesan_asisten(riwayat: list, misi=None, tahap=None, jawaban_sementara: str = "",
+                  sudah_dijawab: bool = False) -> list:
+    """Susun percakapan Asisten Belajar. riwayat = [{"role": "user"/"assistant", "content": ...}]."""
+    if misi is not None and tahap is not None:
+        konteks = "KONTEKS SOAL YANG SEDANG DIKERJAKAN SISWA:\n" + _konteks(misi, tahap)
+        if jawaban_sementara and "belum" not in jawaban_sementara:
+            konteks += f"\nIsian/pilihan siswa saat ini: {jawaban_sementara}"
+        if sudah_dijawab:
+            konteks += (f"\nSTATUS TAHAP: SUDAH DIJAWAB. Kunci: {_kunci(tahap)}"
+                        f"\nPembahasan resmi: {tahap.penjelasan}\nPembahasan lengkap boleh diberikan.")
+        else:
+            konteks += "\nSTATUS TAHAP: BELUM DIJAWAB. Jangan sebutkan jawaban akhir/huruf pilihan yang benar."
+    else:
+        konteks = ("KONTEKS: siswa bertanya secara umum dari menu Asisten Belajar (tidak sedang mengerjakan "
+                   "soal tertentu). Bantu memahami konsep; jika siswa memberi soal sendiri, bimbing langkah demi "
+                   "langkah dan periksa hitungannya.")
+    pesan = [{"role": "system", "content": f"{SISTEM}\n\n{ASISTEN}\n\n{konteks}"}]
+    for m in (riwayat or [])[-MAKS_RIWAYAT:]:
+        peran = m.get("role")
+        if peran in ("user", "assistant") and str(m.get("content", "")).strip():
+            pesan.append({"role": peran, "content": str(m["content"])[:MAKS_PANJANG_PESAN]})
+    return pesan
+
+
+SAPAAN_ASISTEN = ("Halo! Aku Tutor UntungCerdas 👋 Ceritakan bagian mana yang membuatmu bingung, "
+                  "atau tuliskan langkah hitunganmu supaya kuperiksa.")
+
+PERTANYAAN_CEPAT = [
+    "Aku bingung mulai dari mana",
+    "Rumus apa yang harus kupakai?",
+    "Tolong periksa langkah hitunganku",
+    "Jelaskan konsepnya dengan contoh",
+]

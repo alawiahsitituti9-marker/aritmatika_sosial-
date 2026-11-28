@@ -1,0 +1,7 @@
+# Konfigurasi Supabase untuk UntungCerdas (dipakai jika deploy lewat Supabase CLI).
+# Fungsi tutor-gemini dipanggil dari halaman web statis (GitHub Pages), sehingga
+# verifikasi JWT dimatikan. Perlindungan dilakukan di dalam fungsi
+# (daftar origin, batas ukuran pesan, batas permintaan per menit).
+
+[functions.tutor-gemini]
+verify_jwt = false

@@ -102,6 +102,20 @@
   .catatan { margin-top: 28px; }
   .tersembunyi { display: none !important; }
   .tombol.instal { background: #FFB020; color: #1C2B3A; }
+  .dialog.obrolan { max-width: 640px; display: flex; flex-direction: column; height: min(86vh, 720px); }
+  .pesan-daftar { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 6px 2px; }
+  .pesan { white-space: pre-line; padding: 9px 12px; border-radius: 12px; max-width: 88%; line-height: 1.45; }
+  .pesan.tutor { background: var(--lembut); align-self: flex-start; border-bottom-left-radius: 4px; }
+  .pesan.siswa { background: var(--utama); color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+  .pesan.menunggu { opacity: .7; font-style: italic; }
+  .pesan.galat { background: var(--merah-muda); color: var(--merah); align-self: stretch; max-width: none; }
+  .cepat { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .chip { border: 1px solid var(--garis); background: var(--kartu); color: var(--teks); border-radius: 999px;
+    padding: 5px 11px; font: inherit; font-size: .85rem; cursor: pointer; }
+  .chip:hover { border-color: var(--utama); color: var(--utama); }
+  .form-tutor { display: flex; gap: 8px; align-items: flex-end; }
+  .form-tutor textarea { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid var(--garis); border-radius: 8px;
+    background: var(--kartu); color: var(--teks); resize: vertical; min-height: 44px; }
   @media (display-mode: standalone) { .wadah { padding-top: max(20px, env(safe-area-inset-top)); } }
   .rmt-kotak { background: var(--lembut); border-radius: 8px; padding: 8px 12px; margin: 8px 0 4px; font-size: .88rem; }
   .rmt-kotak b { color: var(--biru); }
@@ -129,6 +143,7 @@
   </div>
 </main>
 
+<script src="konfigurasi.js"></script>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
 <script>
 const WARNA = ["var(--utama)", "var(--nila)", "var(--langit)", "var(--biru)"];
@@ -143,7 +158,11 @@ const $ = id => document.getElementById(id);
 
 function simpanLokal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function bacaLokal(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
-const cfgAI = () => { const c = bacaLokal("uc-ai", { penyedia: "gemini", api_key: "", model: "" }); if (c.penyedia !== "gemini") { c.penyedia = "gemini"; c.api_key = ""; c.model = ""; } return c; };
+/* Tutor AI memakai server (Supabase Edge Function). API key Gemini disimpan di server,
+   TIDAK di halaman ini. URL server tutor (bukan rahasia) diatur di konfigurasi.js. */
+const URL_TUTOR = ((window.UNTUNGCERDAS || {}).urlTutor || "").trim();
+const aiSiap = () => Boolean(URL_TUTOR);
+try { localStorage.removeItem("uc-ai"); } catch (e) {}   // hapus key lama yang dulu disimpan di browser
 
 /* ---------------------------------------------- aplikasi terinstal (PWA) */
 let promptInstal = null;
@@ -190,8 +209,6 @@ async function mulaiPython() {
 
 /* ------------------------------------------------------------- menu */
 function menu() {
-  const ai = cfgAI();
-  const penyedia = JSON.parse(api.daftar_penyedia());
   app.innerHTML = `
     <div class="tengah">
       <div style="font-size:3rem">🛒</div>
@@ -203,12 +220,13 @@ function menu() {
         <button class="tombol langit" onclick="mulai('acak')">🎲 Latihan Soal Acak</button>
         <button class="tombol biru" onclick="materi()">📖 Pelajari Materi</button>
         <button class="tombol nila" onclick="papanSkor()">🏆 Papan Skor</button>
-        <button class="tombol langit" onclick="pengaturanAI()">⚙️ Pengaturan AI</button>
+        <button class="tombol langit" onclick="bukaAsisten(false)">💬 Asisten Belajar (Tanya Tutor)</button>
+        <button class="tombol abu" onclick="statusTutor()">🔌 Status Tutor AI</button>
       </div>
       <div id="area-instal" style="margin-top:14px">${htmlInstal()}</div>
-      <p class="kecil" style="margin-top:14px;color:${ai.api_key ? "var(--utama)" : "var(--redup)"}">
-        ${ai.api_key ? "🤖 Tutor AI aktif (" + esc(penyedia[ai.penyedia]?.nama || ai.penyedia) + ")"
-                     : "🤖 Tutor AI belum aktif — isi API key di ⚙️ Pengaturan AI"}</p>
+      <p class="kecil" style="margin-top:14px;color:${aiSiap() ? "var(--utama)" : "var(--redup)"}">
+        ${aiSiap() ? "🤖 Tutor AI Google Gemini aktif (melalui server tutor)"
+                   : "🤖 Tutor AI belum dikonfigurasi oleh pengelola aplikasi — fitur lain tetap bisa dipakai"}</p>
       <p class="kecil catatan">Model pembelajaran: <b>Rigorous Mathematical Thinking (RMT)</b> • 4 misi literasi matematika • mediasi bertahap<br>
       Logika game ditulis dengan <b>Python</b> dan dijalankan langsung di browser.</p>
     </div>`;
@@ -319,6 +337,7 @@ function layarTahap() {
         <button class="tombol langit" id="periksa" onclick="periksa()">Periksa Jawaban</button>
         <button class="tombol nila" id="tombol-mediasi" onclick="tampilMediasi()">🧭 Mediasi</button>
         <button class="tombol biru" id="tombol-ai" onclick="mintaAI()">🤖 Mediator AI</button>
+        <button class="tombol langit" onclick="bukaAsisten(true)">💬 Tanya Tutor</button>
       </span>
       <button class="tombol" id="lanjut" onclick="lanjut()" disabled>Lanjut →</button>
     </div>`;
@@ -478,12 +497,33 @@ function selesaiRefleksi() {
 }
 
 /* ------------------------------------------------------- tutor AI */
-async function mintaAI() {
-  const cfg = cfgAI();
-  if (!cfg.api_key) {
-    if (confirm("API key Gemini belum diisi. Buka Pengaturan AI sekarang?")) pengaturanAI();
-    return;
+/* Semua permintaan AI dikirim ke server tutor (Supabase Edge Function "tutor-gemini").
+   Server yang memegang GEMINI_API_KEY, mencoba ulang saat Gemini sibuk, dan membatasi pemakaian. */
+async function kirimTutor(req) {
+  if (!aiSiap()) return { error: "Tutor AI belum dikonfigurasi oleh pengelola aplikasi." };
+  try {
+    const r = await fetch(URL_TUTOR, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: req.messages, max_tokens: req.max_tokens }),
+    });
+    const data = await r.json().catch(() => null);
+    if (data && data.teks) return { teks: data.teks };
+    if (data && data.error) return { error: data.error };
+    if (r.status === 404) return { error: "Server tutor tidak ditemukan. Beri tahu pengelola aplikasi." };
+    return { error: `Server tutor sedang bermasalah (kode ${r.status}). Coba lagi nanti.` };
+  } catch (e) {
+    if (!navigator.onLine) return { error: "Kamu sedang offline. Fitur AI butuh internet — fitur lain (mediasi 🧭, soal, materi) tetap bisa dipakai." };
+    return { error: "Tidak dapat terhubung ke server tutor. Periksa koneksi internet, lalu coba lagi." };
   }
+}
+
+function belumSiapAI() {
+  alert("Tutor AI belum dikonfigurasi oleh pengelola aplikasi.\nFitur lain (soal, mediasi 🧭, materi) tetap bisa dipakai.");
+}
+
+async function mintaAI() {
+  if (!aiSiap()) return belumSiapAI();
   let jenis, data = "-1", judul;
   if (keadaan === "refleksi") {
     const r = refleksiTerpilih();
@@ -494,99 +534,115 @@ async function mintaAI() {
   } else {
     jenis = "petunjuk"; data = JSON.stringify(jawabanSaatIni()); judul = "🤖 Mediator AI";
   }
-  const req = panggil("permintaan_ai", jenis, data, cfg.penyedia, cfg.model || "");
+  const req = panggil("permintaan_ai", jenis, data);
   const kotak = $("ai"), tombol = $("tombol-ai"), id = idAI;
   kotak.textContent = judul + "\nSedang berpikir…";
   kotak.classList.remove("tersembunyi");
   tombol.disabled = true;
-  const teks = await kirimAI(req, cfg.api_key);
+  const h = await kirimTutor(req);
   if (id !== idAI || !document.body.contains(kotak)) return;
-  kotak.textContent = judul + "\n" + teks;
+  kotak.textContent = judul + "\n" + (h.teks || "⚠️ " + h.error);
   tombol.disabled = false;
 }
 
-async function kirimAI(req, key) {
-  /* Server sibuk (5xx) → coba ulang otomatis; tetap sibuk / kuota habis (429) → model cadangan. */
-  const jeda = ms => new Promise(r => setTimeout(r, ms));
-  let terakhir = null, utama = null;
-  try {
-    for (const model of req.model) {
-      for (let i = 0; i <= req.jumlah_coba_ulang; i++) {
-        const r = await fetch(req.url, {
-          method: "POST",
-          headers: { ...req.headers, Authorization: "Bearer " + api.bersihkan_key(key) },
-          body: JSON.stringify({ ...req.body, model }),
-        });
-        if (r.ok) {
-          const h = JSON.parse(api.ambil_teks_ai(await r.text()));
-          return h.error ? "⚠️ " + h.error : h.teks;
-        }
-        terakhir = { kode: r.status, isi: await r.text() };
-        if (req.kode_coba_ulang.includes(r.status) && i < req.jumlah_coba_ulang) {
-          await jeda(req.jeda * 1000 * (i + 1));
-          continue;
-        }
-        break;
-      }
-      if (!utama) utama = terakhir;
-      if (!req.kode_coba_ulang.includes(terakhir.kode) && terakhir.kode !== 429) break;
-    }
-    if ((terakhir.kode === 400 || terakhir.kode === 404) && utama) terakhir = utama;
-  } catch (e) {
-    if (!navigator.onLine) return "⚠️ Kamu sedang offline. Fitur AI butuh internet — fitur lain (mediasi 🧭, soal, materi) tetap bisa dipakai.";
-    return "⚠️ Tidak dapat terhubung ke server AI. Periksa koneksi internet, lalu coba lagi.";
-  }
-  let pesan = api.galat_http(terakhir.kode, terakhir.isi);
-  const saran = api.cek_format_key(key);
-  if (pesan.includes("tidak valid") && saran) pesan += " " + saran;
-  return "⚠️ " + pesan;
+/* ---------------------------------------- Asisten Belajar (Tanya Tutor) */
+const riwayatTutor = {};                 // percakapan per tahap (atau "umum" dari menu)
+let infoAsisten = null;
+
+function kunciPercakapan(denganSoal) {
+  return denganSoal && st && !st.selesai ? `${st.mode}-${st.i_misi}-${st.i_tahap}` : "umum";
 }
 
-function pengaturanAI() {
-  const cfg = cfgAI(), penyedia = JSON.parse(api.daftar_penyedia());
+function bukaAsisten(denganSoal) {
+  if (!aiSiap()) return belumSiapAI();
+  infoAsisten = infoAsisten || JSON.parse(api.info_asisten());
+  denganSoal = denganSoal && !!$("kerja");
+  const kunci = kunciPercakapan(denganSoal);
+  riwayatTutor[kunci] = riwayatTutor[kunci] || [];
+  const judul = denganSoal ? `Tanya Tutor — ${esc(st.tahap.judul.split(":")[0])}` : "Asisten Belajar";
   const lapisan = document.createElement("div");
   lapisan.className = "lapisan";
   lapisan.innerHTML = `
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="judul-ai">
-      <h2 id="judul-ai" style="color:var(--utama);margin:0">⚙️ Pengaturan Tutor AI</h2>
-      <p class="kecil">Masukkan API key <b>Google Gemini</b> (gratis, buat di <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>) agar aplikasi bisa memberi mediasi, diagnosis, dan tanggapan refleksi.
-        Key hanya disimpan di browser perangkat ini dan tidak dikirim ke mana pun selain penyedia AI yang dipilih.</p>
-      <label for="ai-penyedia">Penyedia</label>
-      <select id="ai-penyedia">${Object.entries(penyedia).map(([k, v]) =>
-        `<option value="${esc(k)}" ${k === cfg.penyedia ? "selected" : ""}>${esc(v.nama)}</option>`).join("")}</select>
-      <label for="ai-key">API key</label>
-      <input id="ai-key" type="password" autocomplete="off" value="${esc(cfg.api_key)}">
-      <label style="font-weight:400"><input type="checkbox" id="ai-lihat" style="width:auto"> Tampilkan key</label>
-      <label for="ai-model">Model (kosongkan untuk bawaan)</label>
-      <input id="ai-model" value="${esc(cfg.model)}" placeholder="">
-      <p class="kecil" id="ai-bawaan"></p>
-      <div class="hasil" id="ai-status" style="font-size:.95rem"></div>
-      <div class="aksi">
-        <button class="tombol langit" id="ai-tes">Tes Koneksi</button>
-        <span><button class="tombol abu" id="ai-batal">Batal</button>
-        <button class="tombol" id="ai-simpan">Simpan</button></span>
+    <div class="dialog obrolan" role="dialog" aria-modal="true" aria-labelledby="judul-tutor">
+      <div class="bar" style="margin:0">
+        <h2 id="judul-tutor" style="color:var(--utama);margin:0;font-size:1.15rem">💬 ${judul}</h2>
+        <button class="tombol abu" style="padding:6px 12px" id="tutup-tutor" aria-label="Tutup">✕</button>
       </div>
+      <p class="kecil" style="margin:4px 0 8px">${denganSoal
+        ? "Tutor memahami soal dan tahap yang sedang kamu kerjakan. Ia membimbing langkah demi langkah, tidak langsung memberi jawaban."
+        : "Tanyakan konsep persentase untung dan rugi, atau tuliskan soal dan langkah hitunganmu untuk diperiksa."}</p>
+      <div class="pesan-daftar" id="pesan-daftar" aria-live="polite"></div>
+      <div class="cepat" id="cepat">${infoAsisten.cepat.map(q => `<button class="chip">${esc(q)}</button>`).join("")}</div>
+      <form id="form-tutor" class="form-tutor">
+        <textarea id="input-tutor" rows="2" maxlength="1500" placeholder="Tulis pertanyaan atau langkah hitunganmu…"></textarea>
+        <button class="tombol" id="kirim-tutor" type="submit">Kirim</button>
+      </form>
     </div>`;
   document.body.appendChild(lapisan);
-  const ambil = () => ({ penyedia: $("ai-penyedia").value, api_key: api.bersihkan_key($("ai-key").value), model: $("ai-model").value.trim() });
-  const bawaan = () => { $("ai-bawaan").textContent = "Model bawaan: " + penyedia[$("ai-penyedia").value].model; };
-  bawaan();
-  $("ai-penyedia").onchange = bawaan;
-  $("ai-lihat").onchange = e => { $("ai-key").type = e.target.checked ? "text" : "password"; };
-  const tutup = () => lapisan.remove();
-  $("ai-batal").onclick = tutup;
-  lapisan.addEventListener("keydown", e => { if (e.key === "Escape") tutup(); });
-  $("ai-simpan").onclick = () => { simpanLokal("uc-ai", ambil()); tutup(); if (!$("kerja") && keadaan !== "refleksi" && keadaan !== "orientasi") menu(); };
-  $("ai-tes").onclick = async () => {
-    const c = ambil(), s = $("ai-status");
-    if (!c.api_key) { s.style.color = "var(--merah)"; s.textContent = "Isi API key terlebih dahulu."; return; }
-    s.style.color = "var(--redup)"; s.textContent = "Menghubungi AI…";
-    const teks = await kirimAI(panggil("permintaan_tes", c.penyedia, c.model), c.api_key);
-    const ok = !teks.startsWith("⚠️");
-    s.style.color = ok ? "var(--hijau)" : "var(--merah)";
-    s.textContent = ok ? "✔ Berhasil terhubung! Jawaban AI: " + teks : "✘ " + teks.replace("⚠️ ", "");
+  const daftar = $("pesan-daftar"), input = $("input-tutor"), tombol = $("kirim-tutor");
+  const tampil = () => {
+    const r = riwayatTutor[kunci];
+    daftar.innerHTML = `<div class="pesan tutor">${esc(infoAsisten.sapaan)}</div>` +
+      r.map(m => `<div class="pesan ${m.role === "user" ? "siswa" : "tutor"}">${esc(m.content)}</div>`).join("");
+    daftar.scrollTop = daftar.scrollHeight;
   };
-  $("ai-key").focus();
+  const kirim = async teks => {
+    teks = (teks || "").trim();
+    if (!teks || tombol.disabled) return;
+    const r = riwayatTutor[kunci];
+    r.push({ role: "user", content: teks });
+    input.value = ""; tombol.disabled = true; tampil();
+    daftar.insertAdjacentHTML("beforeend", '<div class="pesan tutor menunggu" id="menunggu">Tutor sedang berpikir…</div>');
+    daftar.scrollTop = daftar.scrollHeight;
+    const sementara = denganSoal && (keadaan === "jawab" || keadaan === "mediasi") ? JSON.stringify(jawabanSaatIni()) : "";
+    const req = panggil("permintaan_asisten", JSON.stringify(r), sementara, denganSoal, keadaan === "selesai");
+    const h = await kirimTutor(req);
+    if (!document.body.contains(daftar)) { if (h.teks) r.push({ role: "assistant", content: h.teks }); return; }
+    if (h.teks) r.push({ role: "assistant", content: h.teks });
+    else r.pop();   // pertanyaan gagal tidak disimpan, supaya bisa dikirim ulang
+    tampil();
+    if (!h.teks) daftar.insertAdjacentHTML("beforeend", `<div class="pesan galat">⚠️ ${esc(h.error)}</div>`);
+    if (!h.teks) input.value = teks;
+    tombol.disabled = false; input.focus();
+  };
+  const tutup = () => lapisan.remove();
+  $("tutup-tutor").onclick = tutup;
+  lapisan.addEventListener("keydown", e => { if (e.key === "Escape") tutup(); });
+  lapisan.addEventListener("click", e => { if (e.target === lapisan) tutup(); });
+  $("cepat").onclick = e => { if (e.target.classList.contains("chip")) kirim(e.target.textContent); };
+  $("form-tutor").onsubmit = e => { e.preventDefault(); kirim(input.value); };
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); kirim(input.value); } });
+  tampil();
+  input.focus();
+}
+
+async function statusTutor() {
+  const lapisan = document.createElement("div");
+  lapisan.className = "lapisan";
+  lapisan.innerHTML = `
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="judul-status">
+      <h2 id="judul-status" style="color:var(--utama);margin:0">🔌 Status Tutor AI</h2>
+      <p class="kecil">Tutor AI memakai <b>Google Gemini</b> melalui server tutor (Supabase Edge Function).
+        API key disimpan aman di server, tidak di aplikasi ini, sehingga siswa tidak perlu memasukkan key apa pun.</p>
+      <div class="hasil" id="status-isi" style="font-size:.95rem">${aiSiap() ? "Memeriksa server tutor…" : "Server tutor belum dikonfigurasi (URL di konfigurasi.js masih kosong)."}</div>
+      <div class="aksi"><span></span><button class="tombol" id="status-tutup">Tutup</button></div>
+    </div>`;
+  document.body.appendChild(lapisan);
+  $("status-tutup").onclick = () => lapisan.remove();
+  if (!aiSiap()) return;
+  const el = $("status-isi");
+  try {
+    const sehat = await (await fetch(URL_TUTOR, { method: "GET" })).json();
+    if (!sehat.siap) { el.style.color = "var(--merah)"; el.textContent = "✘ Server tutor aktif, tetapi GEMINI_API_KEY belum diisi di Supabase Secrets."; return; }
+    el.textContent = "Server tutor aktif. Menguji jawaban Gemini…";
+    const h = await kirimTutor(panggil("permintaan_tes"));
+    el.style.color = h.teks ? "var(--hijau)" : "var(--merah)";
+    el.textContent = h.teks ? "✔ Tutor AI siap! Jawaban uji Gemini: " + h.teks : "✘ " + h.error;
+  } catch (e) {
+    el.style.color = "var(--merah)";
+    el.textContent = navigator.onLine ? "✘ Server tutor tidak dapat dihubungi. Periksa URL di konfigurasi.js dan status fungsi di Supabase."
+                                      : "✘ Kamu sedang offline.";
+  }
 }
 
 /* ------------------------------------------------------------- hasil */

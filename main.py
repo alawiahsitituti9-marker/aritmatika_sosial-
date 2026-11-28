@@ -137,14 +137,18 @@ class Aplikasi(tk.Tk):
             ("🎲  Latihan Soal Acak", lambda: self.mulai("acak"), LANGIT),
             ("📖  Pelajari Materi", self.tampil_materi, BIRU),
             ("🏆  Papan Skor", self.tampil_papan_skor, NILA),
-            ("⚙️  Pengaturan AI", self.pengaturan_ai, LANGIT),
+            ("💬  Asisten Belajar (Tanya Tutor)", lambda: self.tanya_tutor(False), LANGIT),
+            ("⚙️  Pengaturan AI", self.pengaturan_ai, BIRU),
             ("✖  Keluar", self.destroy, REDUP),
         ]:
             self.tombol(f, teks, cmd, warna, width=24).pack(pady=5)
 
-        status = (f"🤖 Tutor AI aktif ({ai_tutor.PENYEDIA[self.cfg_ai['penyedia']]['nama']})"
-                  if ai_tutor.siap(self.cfg_ai) else
-                  "🤖 Tutor AI belum aktif — isi API key di ⚙️ Pengaturan AI")
+        if ai_tutor.pakai_backend(self.cfg_ai):
+            status = "🤖 Tutor AI Google Gemini aktif (melalui server tutor Supabase)"
+        elif ai_tutor.siap(self.cfg_ai):
+            status = "🤖 Tutor AI Google Gemini aktif (API key lokal di komputer ini)"
+        else:
+            status = "🤖 Tutor AI belum aktif — atur di ⚙️ Pengaturan AI"
         self.label(f, status, size=10, fg=UTAMA if ai_tutor.siap(self.cfg_ai) else REDUP).pack(pady=(10, 0))
 
         self.label(f, "Model pembelajaran: Rigorous Mathematical Thinking (RMT) • 4 misi literasi "
@@ -265,6 +269,8 @@ class Aplikasi(tk.Tk):
         self.btn_mediasi.pack(side="left", padx=(10, 0))
         self.btn_ai = self.tombol(bawah, "🤖 Mediator AI", self.minta_ai, BIRU, size=12)
         self.btn_ai.pack(side="left", padx=10)
+        self.tombol(bawah, "💬 Tanya Tutor", lambda: self.tanya_tutor(True), LANGIT,
+                    size=12).pack(side="left")
         self.btn_lanjut = self.tombol(bawah, "Lanjut →", self.lanjut, UTAMA, size=12)
         self.btn_lanjut.pack(side="right")
 
@@ -647,20 +653,19 @@ class Aplikasi(tk.Tk):
         win.grab_set()
         f = tk.Frame(win, bg=BG)
         f.pack(fill="both", expand=True, padx=20, pady=16)
+        lebar = self.px(480)
 
-        self.label(f, "⚙️ Pengaturan Tutor AI", size=16, bold=True, fg=UTAMA).pack(anchor="w")
-        self.label(f, "Masukkan API key Google Gemini (gratis di aistudio.google.com/apikey) agar aplikasi bisa memberi mediasi dan "
-                      "penjelasan cerdas. Key hanya disimpan di komputer ini (config_ai.json) "
-                      "dan tidak ikut diunggah ke GitHub.", size=10, fg=REDUP,
-                   wraplength=self.px(460), justify="left").pack(anchor="w", pady=(2, 12))
+        self.label(f, "⚙️ Pengaturan Tutor AI (Google Gemini)", size=16, bold=True, fg=UTAMA).pack(anchor="w")
+        self.label(f, "Pilih salah satu cara. Cara 1 disarankan: API key disimpan di server, tidak di "
+                      "komputer siswa.", size=10, fg=REDUP, wraplength=lebar, justify="left").pack(anchor="w", pady=(2, 10))
 
-        var_penyedia = tk.StringVar(value=self.cfg_ai["penyedia"])
-        self.label(f, "Penyedia:", size=11, bold=True).pack(anchor="w")
-        for kode, info in ai_tutor.PENYEDIA.items():
-            tk.Radiobutton(f, text=info["nama"], variable=var_penyedia, value=kode, bg=BG,
-                           activebackground=BG, font=(FONT, 11), anchor="w").pack(anchor="w")
+        self.label(f, "Cara 1 — URL server tutor (Supabase Edge Function):", size=11, bold=True).pack(anchor="w")
+        var_url = tk.StringVar(value=self.cfg_ai.get("url_backend", ""))
+        tk.Entry(f, textvariable=var_url, font=(FONT, 10), width=56, relief="solid", bd=1).pack(anchor="w", fill="x")
+        self.label(f, "Contoh: https://xxxx.supabase.co/functions/v1/tutor-gemini", size=9, fg=REDUP).pack(anchor="w")
 
-        self.label(f, "API key:", size=11, bold=True).pack(anchor="w", pady=(10, 0))
+        self.label(f, "Cara 2 — API key Gemini lokal (jika tidak memakai server):", size=11,
+                   bold=True).pack(anchor="w", pady=(12, 0))
         var_key = tk.StringVar(value=self.cfg_ai["api_key"])
         e_key = tk.Entry(f, textvariable=var_key, show="•", font=(FONT, 11), width=46,
                          relief="solid", bd=1)
@@ -669,20 +674,16 @@ class Aplikasi(tk.Tk):
         tk.Checkbutton(f, text="Tampilkan key", variable=var_lihat, bg=BG, activebackground=BG,
                        command=lambda: e_key.config(show="" if var_lihat.get() else "•")
                        ).pack(anchor="w")
+        self.label(f, "Key dari aistudio.google.com/apikey (diawali AIza). Disimpan hanya di komputer ini "
+                      "(config_ai.json, tidak ikut ke GitHub). Bisa juga lewat variabel lingkungan GEMINI_API_KEY.",
+                   size=9, fg=REDUP, wraplength=lebar, justify="left").pack(anchor="w")
 
-        self.label(f, "Model (kosongkan untuk bawaan):", size=11, bold=True).pack(anchor="w", pady=(8, 0))
-        var_model = tk.StringVar(value=self.cfg_ai["model"])
-        tk.Entry(f, textvariable=var_model, font=(FONT, 11), width=46, relief="solid",
-                 bd=1).pack(anchor="w", fill="x")
-        self.label(f, "Bawaan: " + " • ".join(f"{k} → {v['model']}" for k, v in ai_tutor.PENYEDIA.items()),
-                   size=9, fg=REDUP, wraplength=self.px(460), justify="left").pack(anchor="w")
-
-        lbl_status = self.label(f, "", size=10, wraplength=self.px(460), justify="left")
+        lbl_status = self.label(f, "", size=10, wraplength=lebar, justify="left")
         lbl_status.pack(anchor="w", pady=(10, 0))
 
         def ambil():
-            return {"penyedia": var_penyedia.get(), "api_key": ai_tutor.bersihkan_key(var_key.get()),
-                    "model": var_model.get().strip()}
+            return {"penyedia": ai_tutor.PENYEDIA_BAWAAN, "api_key": ai_tutor.bersihkan_key(var_key.get()),
+                    "model": self.cfg_ai.get("model", ""), "url_backend": var_url.get().strip()}
 
         def simpan():
             self.cfg_ai = ambil()
@@ -698,7 +699,7 @@ class Aplikasi(tk.Tk):
         def tes():
             cfg = ambil()
             if not ai_tutor.siap(cfg):
-                lbl_status.config(text="Isi API key terlebih dahulu.", fg=MERAH)
+                lbl_status.config(text="Isi URL server tutor atau API key terlebih dahulu.", fg=MERAH)
                 return
             lbl_status.config(text="Menghubungi AI…", fg=REDUP)
             hasil: queue.Queue = queue.Queue()
@@ -706,7 +707,7 @@ class Aplikasi(tk.Tk):
             def kerja():
                 try:
                     teks = ai_tutor.panggil(cfg, [{"role": "user", "content":
-                                                   "Jawab singkat: 20% dari Rp50.000 berapa?"}],
+                                                   "Jawab singkat dengan angka saja: 20% dari Rp50.000 berapa?"}],
                                             maks_token=60)
                     hasil.put((True, teks))
                 except ai_tutor.AIError as e:
@@ -730,6 +731,130 @@ class Aplikasi(tk.Tk):
         self.tombol(tombol, "Tes Koneksi", tes, LANGIT, size=11).pack(side="left")
         self.tombol(tombol, "Simpan", simpan, UTAMA, size=11).pack(side="right")
         self.tombol(tombol, "Batal", win.destroy, REDUP, size=11).pack(side="right", padx=8)
+
+    # ------------------------------------------ Asisten Belajar (Tanya Tutor) --
+
+    def tanya_tutor(self, dengan_soal: bool):
+        """Percakapan dengan tutor Gemini. dengan_soal=True: tutor memahami tahap yang sedang dikerjakan."""
+        if not ai_tutor.siap(self.cfg_ai):
+            if messagebox.askyesno("Tutor AI belum aktif", "Tutor AI belum diatur.\nBuka Pengaturan AI sekarang?"):
+                self.pengaturan_ai()
+            return
+        p = self.permainan
+        dengan_soal = bool(dengan_soal and p is not None and not p.selesai
+                           and self.keadaan in ("jawab", "mediasi", "selesai"))
+        kunci = (p.mode, p.i_misi, p.i_tahap) if dengan_soal else "umum"
+        if not hasattr(self, "riwayat_tutor"):
+            self.riwayat_tutor = {}
+        riwayat = self.riwayat_tutor.setdefault(kunci, [])
+
+        win = tk.Toplevel(self)
+        judul = f"Tanya Tutor — {p.tahap_sekarang.judul.split(':')[0]}" if dengan_soal else "Asisten Belajar"
+        win.title(f"💬 {judul} — UntungCerdas")
+        win.configure(bg=BG)
+        win.transient(self)
+        win.geometry(f"{self.px(620)}x{self.px(600)}")
+        f = tk.Frame(win, bg=BG)
+        f.pack(fill="both", expand=True, padx=16, pady=12)
+        self.label(f, f"💬 {judul}", size=15, bold=True, fg=UTAMA).pack(anchor="w")
+        self.label(f, ("Tutor memahami soal dan tahap yang sedang kamu kerjakan, lalu membimbing langkah demi "
+                       "langkah tanpa langsung memberi jawaban.") if dengan_soal else
+                   "Tanyakan konsep persentase untung dan rugi, atau tuliskan soal dan langkah hitunganmu.",
+                   size=9, fg=REDUP, wraplength=self.px(580), justify="left").pack(anchor="w", pady=(0, 6))
+
+        bawah = tk.Frame(f, bg=BG)
+        bawah.pack(side="bottom", fill="x", pady=(8, 0))
+        cepat = tk.Frame(f, bg=BG)
+        cepat.pack(side="bottom", fill="x", pady=(6, 0))
+        teks = tk.Text(f, wrap="word", font=(FONT, 11), bg=KARTU, fg=TEKS, relief="flat",
+                       padx=12, pady=10, highlightthickness=1, highlightbackground=GARIS, state="disabled")
+        teks.pack(fill="both", expand=True)
+        teks.tag_config("tutor", lmargin1=4, lmargin2=4, rmargin=60, spacing3=10, background=LEMBUT)
+        teks.tag_config("siswa", lmargin1=80, lmargin2=80, spacing3=10, foreground=UTAMA, justify="right")
+        teks.tag_config("galat", foreground=MERAH, spacing3=10)
+        teks.tag_config("label", font=(FONT, 9, "bold"), foreground=REDUP)
+
+        masukan = tk.Text(bawah, height=3, wrap="word", font=(FONT, 11), relief="solid", bd=1)
+        masukan.pack(side="left", fill="x", expand=True)
+        btn = self.tombol(bawah, "Kirim", lambda: kirim(), UTAMA, size=11)
+        btn.pack(side="left", padx=(8, 0))
+        status = {"menunggu": False}
+
+        def tampil(tambahan=None):
+            teks.config(state="normal")
+            teks.delete("1.0", "end")
+            teks.insert("end", "Tutor\n", "label")
+            teks.insert("end", ai_tutor.SAPAAN_ASISTEN + "\n", "tutor")
+            for m in riwayat:
+                siswa = m["role"] == "user"
+                teks.insert("end", ("Kamu" if siswa else "Tutor") + "\n", "label")
+                teks.insert("end", m["content"] + "\n", "siswa" if siswa else "tutor")
+            if tambahan:
+                teks.insert("end", tambahan[0] + "\n", tambahan[1])
+            teks.config(state="disabled")
+            teks.see("end")
+
+        def kirim(isi=None):
+            isi = (isi if isi is not None else masukan.get("1.0", "end")).strip()
+            if not isi or status["menunggu"]:
+                return
+            riwayat.append({"role": "user", "content": isi[:ai_tutor.MAKS_PANJANG_PESAN]})
+            masukan.delete("1.0", "end")
+            status["menunggu"] = True
+            btn.config(state="disabled")
+            tampil(("Tutor sedang berpikir…", "label"))
+            if dengan_soal:
+                m, t = p.misi_sekarang, p.tahap_sekarang
+                sementara = ""
+                if self.keadaan in ("jawab", "mediasi"):
+                    mentah = [e.get() for e in self.entri] if t.jenis == "isian" else self.pilih.get()
+                    sementara = ai_tutor.teks_jawaban(t, mentah)
+                pesan = ai_tutor.pesan_asisten(riwayat, m, t, sementara, self.keadaan == "selesai")
+            else:
+                pesan = ai_tutor.pesan_asisten(riwayat)
+            cfg, hasil = dict(self.cfg_ai), queue.Queue()
+
+            def kerja():
+                try:
+                    hasil.put((True, ai_tutor.panggil(cfg, pesan, maks_token=450)))
+                except ai_tutor.AIError as e:
+                    hasil.put((False, str(e)))
+
+            def cek():
+                try:
+                    ok, jawab = hasil.get_nowait()
+                except queue.Empty:
+                    win.after(150, cek)
+                    return
+                status["menunggu"] = False
+                if ok:
+                    riwayat.append({"role": "assistant", "content": jawab})
+                else:
+                    gagal = riwayat.pop()   # pertanyaan gagal tidak disimpan, bisa dikirim ulang
+                if not win.winfo_exists():
+                    return
+                btn.config(state="normal")
+                if ok:
+                    tampil()
+                else:
+                    tampil(("⚠️ " + jawab, "galat"))
+                    masukan.insert("1.0", gagal["content"])
+
+            threading.Thread(target=kerja, daemon=True).start()
+            win.after(150, cek)
+
+        for i, q in enumerate(ai_tutor.PERTANYAAN_CEPAT):
+            tk.Button(cepat, text=q, command=lambda q=q: kirim(q), bg=KARTU, fg=TEKS, relief="solid",
+                      bd=1, cursor="hand2", font=(FONT, 9), padx=8, pady=2).grid(
+                row=i // 2, column=i % 2, sticky="w", padx=(0, 6), pady=2)
+
+        def enter(e):
+            if not (e.state & 0x0001):   # Shift+Enter = baris baru
+                kirim()
+                return "break"
+        masukan.bind("<Return>", enter)
+        tampil()
+        masukan.focus_set()
 
     def konfirmasi_keluar(self):
         if messagebox.askyesno("Keluar", "Akhiri permainan dan kembali ke menu?"):

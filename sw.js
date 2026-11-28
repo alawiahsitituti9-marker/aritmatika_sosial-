@@ -1,17 +1,17 @@
-/* Service worker UntungCerdas.
+﻿/* Service worker UntungCerdas.
  * Membuat aplikasi bisa diinstal dan tetap berjalan offline setelah dibuka sekali.
  * - File aplikasi (HTML, kode Python, ikon): network-first, sehingga pembaruan dari
  *   GitHub langsung terpakai saat online, dan salinan cache dipakai saat offline.
  * - Pyodide (Python di browser) dari CDN: cache-first, karena versinya tetap.
- * - Permintaan AI (POST ke Google Gemini) tidak disentuh dan selalu butuh internet.
+ * - Permintaan AI (POST ke server tutor Supabase) tidak disentuh dan selalu butuh internet.
  */
-const VERSI = "untungcerdas-v1";
+const VERSI = "untungcerdas-v2";
 const CACHE_APP = VERSI + "-app";
 const CACHE_PYODIDE = "untungcerdas-pyodide-0.26.4";
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
 
 const FILE_APP = [
-  "./", "index.html", "manifest.webmanifest",
+  "./", "index.html", "manifest.webmanifest", "konfigurasi.js",
   "soal.py", "permainan.py", "materi.py", "rmt.py", "ai_tutor.py", "web_api.py",
   "ikon/ikon-192.png", "ikon/ikon-512.png", "ikon/ikon-maskable-512.png", "ikon/apple-touch-icon.png",
 ];

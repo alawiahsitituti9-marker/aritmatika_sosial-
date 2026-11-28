@@ -130,11 +130,13 @@ def materi() -> str:
 
 
 # ------------------------------------------------------------------ tutor AI
-# API key tidak pernah masuk ke Python: JavaScript yang menambahkan header
-# Authorization dari key yang disimpan di browser siswa.
+# Versi web TIDAK memegang API key. Python hanya menyusun percakapan
+# ({"messages", "max_tokens"}); JavaScript mengirimnya ke server tutor
+# (Supabase Edge Function "tutor-gemini") yang menyimpan GEMINI_API_KEY
+# sebagai Supabase Secret.
 
-def permintaan_ai(jenis: str, sementara_json: str, penyedia: str, model: str) -> str:
-    """Susun permintaan ke AI. jenis = 'petunjuk' (sebelum menjawab) atau 'penjelasan'."""
+def permintaan_ai(jenis: str, sementara_json: str) -> str:
+    """Susun permintaan AI: 'petunjuk' (mediasi), 'penjelasan' (diagnosis), atau 'refleksi'."""
     m, t = _game.misi_sekarang, _game.tahap_sekarang
     if jenis == "refleksi":
         r = json.loads(sementara_json)
@@ -145,43 +147,27 @@ def permintaan_ai(jenis: str, sementara_json: str, penyedia: str, model: str) ->
     else:
         sementara = ai_tutor.teks_jawaban(t, json.loads(sementara_json))
         pesan = ai_tutor.pesan_petunjuk(m, t, sementara)
-    return _permintaan(penyedia, model, pesan)
+    return json.dumps({"messages": pesan, "max_tokens": 400})
 
 
-def permintaan_tes(penyedia: str, model: str) -> str:
-    pesan = [{"role": "user", "content": "Jawab singkat: 20% dari Rp50.000 berapa?"}]
-    return _permintaan(penyedia, model, pesan, maks_token=60)
+def permintaan_asisten(riwayat_json: str, sementara_json: str, dengan_soal: bool,
+                       sudah_dijawab: bool) -> str:
+    """Susun percakapan Asisten Belajar (Tanya Tutor).
+    dengan_soal=True: tutor memahami misi & tahap yang sedang dikerjakan siswa."""
+    riwayat = json.loads(riwayat_json)
+    if dengan_soal and _game is not None and not _game.selesai:
+        m, t = _game.misi_sekarang, _game.tahap_sekarang
+        sementara = ai_tutor.teks_jawaban(t, json.loads(sementara_json)) if sementara_json else ""
+        pesan = ai_tutor.pesan_asisten(riwayat, m, t, sementara, bool(sudah_dijawab))
+    else:
+        pesan = ai_tutor.pesan_asisten(riwayat)
+    return json.dumps({"messages": pesan, "max_tokens": 450})
 
 
-def _permintaan(penyedia, model, pesan, maks_token=400) -> str:
-    url, headers, body = ai_tutor.buat_permintaan(
-        {"penyedia": penyedia, "api_key": "", "model": model}, pesan, maks_token)
-    headers.pop("Authorization", None)
-    return json.dumps({"url": url, "headers": headers, "body": body,
-                       "model": ai_tutor.daftar_model({"penyedia": penyedia, "model": model}),
-                       "kode_coba_ulang": list(ai_tutor.KODE_COBA_ULANG),
-                       "jumlah_coba_ulang": ai_tutor.JUMLAH_COBA_ULANG,
-                       "jeda": ai_tutor.JEDA_COBA_ULANG})
+def info_asisten() -> str:
+    return json.dumps({"sapaan": ai_tutor.SAPAAN_ASISTEN, "cepat": ai_tutor.PERTANYAAN_CEPAT})
 
 
-def ambil_teks_ai(data_json: str) -> str:
-    try:
-        return json.dumps({"teks": ai_tutor.ambil_teks(json.loads(data_json))})
-    except (ai_tutor.AIError, ValueError) as e:
-        return json.dumps({"error": str(e) or "Respons AI tidak dapat dibaca."})
-
-
-def galat_http(kode: int, isi: str = "") -> str:
-    return ai_tutor.pesan_galat_http(int(kode), isi or "")
-
-
-def daftar_penyedia() -> str:
-    return json.dumps({k: {"nama": v["nama"], "model": v["model"]}
-                       for k, v in ai_tutor.PENYEDIA.items()})
-
-def bersihkan_key(key: str) -> str:
-    return ai_tutor.bersihkan_key(key)
-
-
-def cek_format_key(key: str) -> str:
-    return ai_tutor.cek_format_key(key) or ""
+def permintaan_tes() -> str:
+    pesan = [{"role": "user", "content": "Jawab singkat dengan angka saja: 20% dari Rp50.000 berapa?"}]
+    return json.dumps({"messages": pesan, "max_tokens": 60})
