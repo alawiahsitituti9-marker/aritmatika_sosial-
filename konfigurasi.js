@@ -7,5 +7,5 @@
  * "Konfigurasi Tutor AI (Supabase + Gemini)".
  */
 window.UNTUNGCERDAS = {
-  urlTutor: "",
+  urlTutor: "https://xrtwbuazqxwyhjmfubsv.supabase.co/functions/v1/tutor-gemini",
 };
