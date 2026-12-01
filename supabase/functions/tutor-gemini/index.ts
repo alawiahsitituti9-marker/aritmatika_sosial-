@@ -106,7 +106,7 @@ export function pesanGalat(kode: number, isi: string): string {
 const jeda = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export async function tanyaGemini(pesan: Pesan[], maks: number, env: Env, fetchFn: typeof fetch = fetch,
-                                  jedaMs = 2000): Promise<{ teks?: string; galat?: string; kode?: number }> {
+                                  jedaMs = 2000, batasMs = 20_000): Promise<{ teks?: string; galat?: string; kode?: number }> {
   const key = (env.GEMINI_API_KEY || "").trim();
   if (!key) return { galat: "Server tutor belum dikonfigurasi (GEMINI_API_KEY belum diisi).", kode: 500 };
   const utama = env.GEMINI_MODEL || "gemini-flash-latest";
@@ -118,19 +118,33 @@ export async function tanyaGemini(pesan: Pesan[], maks: number, env: Env, fetchF
                ...pesan.filter(m => m.role !== "system")];
 
   let galatUtama: { kode: number; isi: string } | null = null, galat: { kode: number; isi: string } | null = null;
+  let berpikirRendah = true;   // matikan jika model menolak parameter reasoning_effort
   for (const m of model) {
     for (let i = 0; i <= 2; i++) {
       let r: Response;
+      const henti = new AbortController();
+      const pewaktu = setTimeout(() => henti.abort(), batasMs);
       try {
+        const badan: Record<string, unknown> = { model: m, messages: isi, temperature: 0.4, stream: false,
+          // Token berpikir ikut dihitung → beri sedikit ruang tambahan.
+          max_tokens: maks + (berpikirRendah ? 1024 : 2048) };
+        // Soal SMP tidak perlu berpikir panjang: jauh lebih cepat.
+        if (berpikirRendah) badan.reasoning_effort = "low";
         r = await fetchFn(GEMINI_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-          // Model Gemini "berpikir" dulu dan token berpikir ikut dihitung → beri ruang tambahan.
-          body: JSON.stringify({ model: m, messages: isi, temperature: 0.4, max_tokens: maks + 2048, stream: false }),
+          body: JSON.stringify(badan),
+          signal: henti.signal,
         });
       } catch (_e) {
+        clearTimeout(pewaktu);
+        if (henti.signal.aborted) {   // terlalu lama → langsung pindah ke model cadangan
+          galat = { kode: 504, isi: "timeout" };
+          break;
+        }
         return { galat: "Server tutor tidak dapat menghubungi Gemini. Coba lagi nanti.", kode: 502 };
       }
+      clearTimeout(pewaktu);
       if (r.ok) {
         const data = await r.json().catch(() => null);
         const teks = data?.choices?.[0]?.message?.content?.trim?.() || "";
@@ -138,6 +152,9 @@ export async function tanyaGemini(pesan: Pesan[], maks: number, env: Env, fetchF
         return { teks };
       }
       galat = { kode: r.status, isi: await r.text().catch(() => "") };
+      if (r.status === 400 && berpikirRendah && /reasoning|thinking/i.test(galat.isi)) {
+        berpikirRendah = false; i--; continue;   // model tidak mendukung → ulangi tanpa parameter itu
+      }
       if (KODE_COBA_ULANG.includes(r.status) && i < 2) { await jeda(jedaMs * (i + 1)); continue; }
       break;
     }

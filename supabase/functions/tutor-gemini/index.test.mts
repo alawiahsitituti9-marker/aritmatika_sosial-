@@ -51,5 +51,21 @@ ok("respons kosong ditangani", h.galat.includes("tidak memberi jawaban"));
 // 9. batas per menit
 let terblok = false; for (let i = 0; i < 13; i++) terblok = lewatBatas("9.9.9.9", 1000 + i);
 ok("batas 12 permintaan per menit", terblok && !lewatBatas("9.9.9.9", 1000 + 61000));
+// 10. berpikir rendah, batas waktu, model menolak reasoning_effort
+let badan = []; const catat = async (url, init) => { badan.push(JSON.parse(init.body));
+  return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 }); };
+await tanyaGemini(pesan.messages, 300, env, catat, 0);
+ok("reasoning_effort=low dikirim", badan[0].reasoning_effort === "low");
+const lambat = []; const lambatF = async (url, init) => { const b = JSON.parse(init.body); lambat.push(b.model);
+  if (b.model === "gemini-flash-latest") return new Promise((_, tolak) =>
+    init.signal.addEventListener("abort", () => tolak(new Error("abort"))));
+  return new Response(JSON.stringify({ choices: [{ message: { content: "cepat" } }] }), { status: 200 }); };
+h = await tanyaGemini(pesan.messages, 300, env, lambatF, 0, 50);
+ok("terlalu lama -> langsung model cadangan", h.teks === "cepat" && lambat.join() === "gemini-flash-latest,gemini-flash-lite-latest");
+badan = []; const tolakR = async (url, init) => { const b = JSON.parse(init.body); badan.push(b);
+  if (b.reasoning_effort) return new Response('{"error":{"message":"reasoning_effort not supported"}}', { status: 400 });
+  return new Response(JSON.stringify({ choices: [{ message: { content: "tanpa" } }] }), { status: 200 }); };
+h = await tanyaGemini(pesan.messages, 300, env, tolakR, 0);
+ok("reasoning_effort ditolak -> ulang tanpa", h.teks === "tanpa" && badan.length === 2 && !badan[1].reasoning_effort);
 console.log(hasil.join("\n")); console.log(hasil.every(x => x.startsWith("LULUS")) ? "SEMUA LULUS" : "ADA YANG GAGAL");
 
