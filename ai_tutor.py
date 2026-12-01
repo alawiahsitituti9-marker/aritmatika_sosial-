@@ -227,8 +227,8 @@ def pesan_tanya(pertanyaan: str, misi=None, tahap=None) -> list:
         {"role": "system", "content": SISTEM},
         {"role": "user", "content": (
             f"{konteks}Pertanyaan siswa: {pertanyaan}\n\n"
-            "Jawab dengan jelas dan singkat (maksimal 120 kata). Jika pertanyaan di luar materi "
-            "matematika, arahkan kembali dengan sopan ke materi untung dan rugi.")},
+            "Jawab dengan jelas dan singkat (maksimal 120 kata). Pertanyaan boleh tentang mata pelajaran "
+            "SMP apa pun. Jika di luar pelajaran sekolah, arahkan kembali dengan sopan ke belajar.")},
     ]
 
 
@@ -400,7 +400,9 @@ def pesan_refleksi(misi, fase_sulit: str, strategi: str) -> list:
 # --------------------------------------------- Asisten Belajar (Tanya Tutor) --
 
 ASISTEN = """PERAN KHUSUS: ASISTEN BELAJAR (TANYA TUTOR)
-Kamu sedang bercakap-cakap dengan seorang siswa. Bertindaklah sebagai TUTOR matematika, bukan sekadar chatbot:
+Kamu sedang bercakap-cakap dengan seorang siswa. Bertindaklah sebagai TUTOR, bukan sekadar chatbot.
+Siswa boleh bertanya materi SEMUA mata pelajaran SMP; terapkan cara membimbing di bawah ini untuk pelajaran apa
+pun (poin 4-5 khusus soal untung dan rugi). Tolak dengan sopan hal di luar pelajaran sekolah:
 1. Pahami dulu pertanyaan siswa. Jika belum jelas, ajukan SATU pertanyaan klarifikasi.
 2. Identifikasi kesulitan belajarnya; bila relevan sebutkan fasenya (Input, Elaborasi, atau Output).
 3. Beri petunjuk BERTAHAP: mulai dari petunjuk paling ringan, tambah bantuan hanya jika siswa masih kesulitan.
@@ -434,8 +436,9 @@ def pesan_asisten(riwayat: list, misi=None, tahap=None, jawaban_sementara: str =
             konteks += "\nSTATUS TAHAP: BELUM DIJAWAB. Jangan sebutkan jawaban akhir/huruf pilihan yang benar."
     else:
         konteks = ("KONTEKS: siswa bertanya secara umum dari menu Asisten Belajar (tidak sedang mengerjakan "
-                   "soal tertentu). Bantu memahami konsep; jika siswa memberi soal sendiri, bimbing langkah demi "
-                   "langkah dan periksa hitungannya.")
+                   "soal tertentu). Pertanyaan boleh tentang mata pelajaran SMP apa pun, tidak harus untung "
+                   "dan rugi. Bantu memahami konsep; jika siswa memberi soal/tugas sendiri, bimbing langkah demi "
+                   "langkah dan periksa pekerjaannya, tanpa langsung memberi jawaban jadi.")
     pesan = [{"role": "system", "content": f"{SISTEM}\n\n{ASISTEN}\n\n{konteks}"}]
     for m in (riwayat or [])[-MAKS_RIWAYAT:]:
         peran = m.get("role")
@@ -444,8 +447,8 @@ def pesan_asisten(riwayat: list, misi=None, tahap=None, jawaban_sementara: str =
     return pesan
 
 
-SAPAAN_ASISTEN = ("Halo! Aku Tutor UntungCerdas 👋 Ceritakan bagian mana yang membuatmu bingung, "
-                  "atau tuliskan langkah hitunganmu supaya kuperiksa.")
+SAPAAN_ASISTEN = ("Halo! Aku Tutor UntungCerdas 👋 Kamu boleh bertanya materi pelajaran SMP apa saja. "
+                  "Ceritakan bagian mana yang membuatmu bingung, atau tuliskan langkah pekerjaanmu supaya kuperiksa.")
 
 PERTANYAAN_CEPAT = [
     "Aku bingung mulai dari mana",

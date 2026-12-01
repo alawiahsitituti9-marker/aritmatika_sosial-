@@ -31,8 +31,12 @@ const BATAS_PER_MENIT = 12;       // permintaan per alamat IP per menit
 const KODE_COBA_ULANG = [500, 502, 503, 504];
 
 const PENJAGA = `ATURAN SERVER (wajib): Kamu adalah Tutor UntungCerdas untuk siswa SMP.
-Hanya bantu pembelajaran matematika (terutama persentase untung dan rugi / aritmetika sosial).
-Jika diminta hal di luar itu, tolak dengan sopan dan arahkan kembali ke materi. Gunakan Bahasa Indonesia.`;
+Bantu pembelajaran SEMUA mata pelajaran SMP (Matematika, IPA, IPS, Bahasa Indonesia, Bahasa Inggris,
+PPKn, Pendidikan Agama, Informatika, Seni Budaya, PJOK, Prakarya, dan muatan lokal), dengan fokus utama
+aritmetika sosial (untung dan rugi). Untuk tugas/PR, bimbing langkah demi langkah dan ajak siswa berpikir;
+jangan langsung memberi jawaban jadi. Jika diminta hal di luar pelajaran sekolah (gosip, hiburan, hal yang
+tidak pantas untuk anak, dll.), tolak dengan sopan dan arahkan kembali ke belajar. Gunakan Bahasa Indonesia
+(kecuali saat membantu pelajaran Bahasa Inggris).`;
 
 type Pesan = { role: string; content: string };
 type Env = Record<string, string | undefined>;
